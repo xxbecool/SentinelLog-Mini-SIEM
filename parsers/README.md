@@ -1,14 +1,17 @@
-# Parsers (Phase 2)
+# Parsers
 
-Not yet implemented. This directory will hold source-specific log parsers that
-convert raw log lines into the normalized `SecurityEvent` schema defined in
-`backend/app/models/event.py`:
+Source-specific log parsers that convert raw log lines into a framework-free
+`ParsedEvent` (see `base.py`) -- the same normalized shape regardless of which
+source produced the line. Nothing here depends on FastAPI or SQLAlchemy;
+callers (the demo generator today) are responsible for turning a `ParsedEvent`
+into a `SecurityEvent` row.
 
-- `base.py` -- shared parser interface
-- `linux_auth.py` -- Linux authentication log parser (successful/failed SSH
-  auth, invalid user)
-- `web_server.py` -- web server access log parser
-- `firewall.py` -- firewall log parser
+- `base.py` -- `LogParser` interface and the `ParsedEvent` dataclass
+- `linux_auth.py` -- SSH/Linux authentication log lines (failed/accepted
+  password, invalid user), with optional syslog-prefix timestamp parsing
+- `web_server.py` -- Combined Log Format web server access logs
+- `firewall.py` -- a simple synthetic firewall log format (BLOCK/ALLOW)
 
-Each parser will ship with unit tests covering a valid log, a failed-auth
-log, a successful-auth log, an invalid log, and a malformed log.
+See `backend/tests/test_parsers.py` for coverage: a valid line, a failed
+auth, a successful auth, an invalid user, and a malformed/unrecognized line
+for each parser (malformed input returns `None`, it never raises).
