@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sentinellog-postgres
+    environment:
+      POSTGRES_USER: sentinellog
+      POSTGRES_PASSWORD: sentinellog
+      POSTGRES_DB: sentinellog
+    ports:
+      - "5432:5432"
+    volumes:
+      - sentinellog_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinellog"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: sentinellog-backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://sentinellog:sentinellog@postgres:5432/sentinellog
+      API_SECRET: change-me-in-production
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Applies SQL migrations (idempotent) before starting the API.
+    command: sh -c "python -m app.db_init && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+volumes:
+  sentinellog_pgdata:

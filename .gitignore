@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+
+# Environment
+.env
+.env.local
+
+# Node / Next.js (frontend, added in Phase 5)
+node_modules/
+.next/
+out/
+dist/
+build/
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
