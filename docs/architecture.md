@@ -1,7 +1,7 @@
 # Architecture
 
-SentinelLog is built around one pipeline. Every phase of the project adds one
-more stage to it -- nothing is built that doesn't serve this flow.
+SentinelLog is built around one pipeline. Every stage below exists to serve
+this flow -- nothing is built that doesn't.
 
 ```text
                  LOG SOURCES
@@ -13,71 +13,82 @@ more stage to it -- nothing is built that doesn't serve this flow.
           |          |          |
           +----------+----------+
                      |
-              LOG INGESTION            (Phase 2)
+              LOG INGESTION
                      |
-                LOG PARSER             (Phase 2)
+                LOG PARSER
                      |
-               NORMALIZATION           (Phase 2)
+               NORMALIZATION
                      |
-                PostgreSQL             (Phase 1 -- done)
+                PostgreSQL
                      |
-             DETECTION ENGINE          (Phase 3)
+             DETECTION ENGINE
                      |
-              CORRELATION              (Phase 4)
+              CORRELATION
                      |
-                 ALERT                 (Phase 3/4)
+                 ALERT
                      |
-                INCIDENT                (Phase 4)
+                INCIDENT
                      |
-             ANALYST DASHBOARD          (Phase 5/6)
+             ANALYST DASHBOARD
 ```
 
-## Current status: Phase 1
+## What exists today
 
-What exists today:
-
-- **PostgreSQL schema** (`database/migrations/0001_init.sql`) for all six core
-  tables: `security_events`, `detection_rules`, `alerts`, `incidents`,
+- **PostgreSQL schema** (`database/migrations/0001_init.sql`): all six core
+  tables -- `security_events`, `detection_rules`, `alerts`, `incidents`,
   `incident_events`, `log_sources`.
-- **FastAPI backend** (`backend/app`) with the normalized `SecurityEvent`
-  model, a read API (`GET /api/events`, `GET /api/events/{id}`), pagination,
-  filtering, and `GET /api/health`.
-- **Tests** covering the API against both SQLite (fast, in unit tests) and
-  real Postgres (manually verified end-to-end, including JSONB metadata
-  round-tripping).
-
-Nothing upstream of the database exists yet: there is no ingestion endpoint,
-no parser, no detection engine, no correlation, and no frontend. Rows have to
-be inserted directly today. That is intentional -- Phase 1's job is to prove
-the foundation (schema + API + normalized model) is solid before building on
-top of it.
+- **Parsers** (`parsers/`): framework-free converters from raw log lines
+  (Linux/SSH auth, Combined Log Format web access logs, a synthetic firewall
+  format) into a normalized `ParsedEvent`.
+- **FastAPI backend** (`backend/app`): log ingestion (`POST /api/logs`,
+  API-key protected), the normalized `SecurityEvent` model, and a full read
+  API for events, alerts, incidents, detection rules, IP/user analysis,
+  dashboard summaries, log sources, and global search.
+- **Detection engine** (`detection_engine/`): five independently-testable,
+  rule-based detections -- see `docs/detection-rules.md` for the full catalog
+  and the reasoning behind each threshold and severity.
+- **Correlation engine** (`correlation/`): turns detection findings into
+  `Alert` rows and, where the finding is backed by multiple events, `Incident`
+  rows linked to their evidence.
+- **Demo data** (`demo/`): a synthetic baseline dataset plus four named attack
+  scenarios, runnable in bulk (`python -m demo.generator`) or one at a time
+  via the scenario-launcher API used by the dashboard's "Demo Scenarios" panel.
+- **Frontend** (`frontend/`): a Next.js + TypeScript + Tailwind dashboard --
+  overview, event explorer, alerts, incidents (with a full investigation
+  page), detection rules, IP/user analysis, log sources, architecture, and
+  about pages.
+- **Security hardening**: API-key auth on ingestion, in-memory rate limiting,
+  security response headers, and a catch-all exception handler that never
+  leaks stack traces.
 
 ## Stage-by-stage explanation
 
-- **Log sources**: where security-relevant activity is produced (an SSH
-  server, a web server, a firewall). SentinelLog treats each as untrusted,
-  arbitrarily-formatted input.
-- **Log ingestion**: the entry point that accepts raw logs, either pushed as
-  structured JSON (`POST /api/logs`) or read from a source-specific parser.
-- **Log parser**: source-specific code that turns one raw log line into
-  structured fields (e.g. extracting `username` and `source_ip` from an SSH
-  "Failed password" line).
+- **Log sources**: where security-relevant activity is produced. SentinelLog
+  treats each as untrusted, arbitrarily-formatted input.
+- **Log ingestion**: `POST /api/logs` accepts one structured JSON event at a
+  time, validated with Pydantic and authenticated with an API key.
+- **Log parser**: source-specific code (`parsers/linux_auth.py`,
+  `web_server.py`, `firewall.py`) that turns one raw log line into structured
+  fields -- e.g. extracting `username` and `source_ip` from an SSH "Failed
+  password" line. Used by the demo generator to produce realistic `raw_log`
+  values.
 - **Normalization**: mapping parsed fields into the single `SecurityEvent`
   schema, so every source looks the same to everything downstream.
 - **PostgreSQL**: the system of record for normalized events, alerts, rules,
   incidents, and log source inventory.
-- **Detection engine**: a set of independently-testable rules that scan
-  events for known-suspicious patterns (brute force, account compromise,
-  multi-account attacks, web scanning, privilege escalation).
-- **Correlation**: groups related events/alerts that tell one story (e.g. a
-  brute-force burst immediately followed by a successful login) into a
-  single incident, rather than leaving an analyst to connect the dots.
+- **Detection engine**: rules that scan events for known-suspicious patterns
+  and return `Finding`s -- never writing to the database directly.
+- **Correlation**: `correlation/engine.py` decides whether a finding becomes
+  a standalone alert or, when it's backed by 2+ related events, an incident
+  with those events attached as evidence.
 - **Alert**: the output of one detection rule firing, with severity,
   evidence, and a rule reference.
 - **Incident**: the analyst-facing case that aggregates alerts and evidence
-  and carries an investigation status.
+  and carries an investigation status (`OPEN`, `INVESTIGATING`, `CONTAINED`,
+  `RESOLVED`, `FALSE_POSITIVE`).
 - **Analyst dashboard**: the Next.js UI where all of the above is explored
-  and investigated.
+  and investigated -- including an event's raw log side-by-side with its
+  normalized form, and a one-click demo scenario launcher.
 
 See `docs/siem-concepts.md` for definitions of the terms used here, and
-`docs/detection-rules.md` for the rule catalog (populated in Phase 3).
+`docs/detection-rules.md` for the full rule catalog and correlation logic.

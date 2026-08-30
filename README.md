@@ -2,31 +2,56 @@
 
 Security Log Analyzer & Mini SIEM
 
-> **Status: Phase 1 of 10.** This is a portfolio project built in phases; see
-> [Roadmap](#roadmap) below for what exists today versus what's planned. There
-> is no live demo or frontend yet -- see [Limitations](#limitations).
+🌐 **Live Demo**: not yet deployed -- see [Installation](#installation) to run it locally in a few minutes.
+🎥 **Demo Video**: none yet.
+💻 **GitHub**: you're looking at it.
 
 ## Overview
 
-SentinelLog is a lightweight, rule-based SIEM-style platform that demonstrates
-the core SOC pipeline: raw security logs go in, normalized events come out,
-detection rules flag suspicious patterns, correlation groups related events
-into incidents, and an analyst investigates from there.
+SentinelLog is a lightweight, rule-based SIEM-style platform built to
+demonstrate the core SOC pipeline end to end:
 
 ```text
 RAW SECURITY LOG -> PARSER -> NORMALIZATION -> DATABASE
                  -> DETECTION ENGINE -> CORRELATION -> ALERT -> INCIDENT -> INVESTIGATION
 ```
 
+Feed it a raw SSH auth log line and it comes out normalized, gets scanned by
+five independently-testable detection rules, and -- if it's part of a
+brute-force-then-success sequence, a multi-account attack, or a web scan --
+gets correlated into an incident with a full attack timeline, not left as an
+unremarkable row in an events table.
+
 It is explicitly **not** a production SIEM. See [Limitations](#limitations).
 
 ## Why I Built This
 
 To demonstrate practical understanding of SOC workflows, log parsing and
-normalization, rule-based detection engineering, and incident investigation --
-not to build another generic analytics dashboard. The detection and
-investigation workflow is the point; see `docs/siem-concepts.md` for the
-concepts behind it.
+normalization, rule-based detection engineering, event correlation, and
+incident investigation -- not to build another generic analytics dashboard.
+The detection and investigation workflow is the point; see
+[`docs/siem-concepts.md`](docs/siem-concepts.md) for the concepts behind it.
+
+## Features
+
+- **Structured log ingestion** (`POST /api/logs`), API-key protected, with
+  Pydantic validation.
+- **Parsers** for Linux/SSH auth logs, Combined Log Format web access logs,
+  and a synthetic firewall format -- raw line in, normalized event out.
+- **Five rule-based detections**: brute force, account compromise
+  (failures-then-success), multi-account attacks, web scanning, and
+  privilege escalation -- see [Detection Rules](#detection-rules).
+- **Correlation**: related events are grouped into a single incident instead
+  of staying six unrelated alerts.
+- **Rule-based, explainable risk scoring** (0-100) -- never called "AI".
+- **A full investigation workflow**: incident timeline, linked detection
+  rule and condition, evidence, analyst notes, and status changes.
+- **IP and user analysis pages**, global search, a detection-rules catalog,
+  and a log-sources inventory.
+- **Four on-demand demo scenarios** you can trigger from the dashboard and
+  watch get detected and correlated in real time.
+- **A dark, dense SOC-style dashboard** (Next.js, TypeScript, Tailwind CSS,
+  Recharts, Lucide icons).
 
 ## Architecture
 
@@ -35,40 +60,182 @@ diagram and a stage-by-stage explanation, and
 [`docs/siem-concepts.md`](docs/siem-concepts.md) for definitions (what is a
 security event, normalization, correlation, a SIEM, etc).
 
-## What's built so far (Phase 1)
+## Detection Rules
 
-- **Database schema** (`database/migrations/0001_init.sql`): all six core
-  tables -- `security_events`, `detection_rules`, `alerts`, `incidents`,
-  `incident_events`, `log_sources` -- on PostgreSQL.
-- **Normalized event model**: `SecurityEvent` (`backend/app/models/event.py`),
-  the single schema every log source will eventually be parsed into.
-- **FastAPI backend** (`backend/app`) exposing:
-  - `GET /api/health`
-  - `GET /api/events` (pagination, filtering by event type/severity/result/source
-    IP/username, sorting by timestamp)
-  - `GET /api/events/{id}`
-  - Interactive API docs at `/docs` (Swagger) and `/redoc`.
-- **Tests** (`backend/tests`) covering the API against SQLite, plus a manual
-  end-to-end check against real PostgreSQL (including JSONB metadata
-  round-tripping).
-- **Docker Compose** for local Postgres + backend.
+| Rule | Severity | Threshold |
+|---|---|---|
+| `AUTH-BRUTE-001` Brute Force Detection | HIGH | 5+ failed logins, one IP, 5 min |
+| `AUTH-COMP-002` Successful Login After Failed Attempts | HIGH | 5+ failures + a success, same account, 10 min |
+| `AUTH-MULTI-003` Multiple Account Authentication Attempts | MEDIUM/HIGH | 5+ (10+ for HIGH) distinct usernames, one IP, 10 min |
+| `WEB-SCAN-004` Web Scanning Detection | MEDIUM | 10+ 403/404s across 5+ paths, one IP, 10 min |
+| `PRIV-ESC-005` Potential Privilege Escalation | HIGH | First-ever admin action for a username |
 
-Nothing upstream of the database exists yet -- there's no ingestion endpoint,
-parser, detection engine, correlation, or frontend. That's Phases 2-9; see
-[Roadmap](#roadmap).
+Every rule is a deterministic, hand-readable condition -- not a black box.
+Full write-up, severity rationale, and example event sequences in
+[`docs/detection-rules.md`](docs/detection-rules.md).
+
+## Correlation Logic
+
+A detection finding backed by two or more related events becomes an
+**Incident**, not just an alert -- see `correlation/engine.py`. The flagship
+case: five failed logins followed by one successful login are six
+unremarkable rows in `security_events` on their own, but the
+`AUTH-COMP-002` rule's finding groups them into one incident with a full
+attack timeline. Rule ordering ensures the richest finding wins when two
+rules would otherwise both match the same events (see
+`_BRUTE_FORCE_DEFERS_TO` in `correlation/engine.py`, and
+`backend/tests/test_correlation.py` for the test that pins this behavior).
 
 ## Technology Stack
 
 - **Backend**: Python, FastAPI, Pydantic, SQLAlchemy, Uvicorn
-- **Database**: PostgreSQL (Supabase in the hosted environment, planned)
-- **Frontend** (planned, Phase 5): Next.js, TypeScript, Tailwind CSS, Recharts
-- **Hosting** (planned, Phase 9): Vercel (frontend), Railway/Render/Fly.io
-  (backend), Supabase (database)
+- **Database**: PostgreSQL (Supabase-compatible for a hosted deployment)
+- **Frontend**: Next.js (App Router), TypeScript, Tailwind CSS, Recharts, Lucide
+- **Hosting** (see [Installation](#installation)): Vercel (frontend),
+  Railway/Render/Fly.io (backend), Supabase or any managed Postgres (database)
+
+## Screenshots
+
+| Overview | Incident Investigation |
+|---|---|
+| ![Overview dashboard](docs/screenshots/overview.png) | ![Incident investigation page](docs/screenshots/incident-detail.png) |
+
+| Raw Log vs. Normalized Event | Detection Rule Detail |
+|---|---|
+| ![Event detail with raw log](docs/screenshots/event-detail.png) | ![Detection rule detail](docs/screenshots/rule-detail.png) |
+
+## Demo Scenarios
+
+Four predefined, on-demand scenarios (`demo/scenarios.py`), launchable from
+the dashboard's "Demo Scenarios" panel or via `POST
+/api/demo/scenarios/{id}/run`. Each injects a scripted event sequence,
+labeled as a **SIMULATED SECURITY SCENARIO**, and runs detection immediately:
+
+- **Brute Force** -- repeated failed SSH logins against one account from a
+  single IP -> `AUTH-BRUTE-001`.
+- **Account Compromise** -- failed logins, then a success, then a first-time
+  admin action -> `AUTH-COMP-002` (+ `PRIV-ESC-005`).
+- **Multi-Account Attack** -- one IP authenticating as many different users
+  -> `AUTH-MULTI-003`.
+- **Web Scanning** -- repeated 403/404 responses across many paths from one
+  IP -> `WEB-SCAN-004`.
+
+The bulk dataset generator (`demo/generator.py`) seeds a coherent baseline
+(routine logins/logouts, web traffic, application events) plus repeated
+instances of all four scenarios. A real run produced **10,324 events, 120
+alerts, and 90 incidents in ~3.5 seconds** against PostgreSQL.
+
+## Installation
+
+Requires Docker, or Python 3.11+, Node.js 20.9+, and a local PostgreSQL
+instance.
+
+### Option A: Docker Compose (recommended)
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+This starts PostgreSQL, the FastAPI backend (applying the SQL migration on
+boot) at `http://localhost:8000`, and the Next.js frontend at
+`http://localhost:3000`. Interactive API docs: `http://localhost:8000/docs`.
+
+The database starts empty. Seed it with the synthetic demo dataset:
+
+```bash
+docker compose exec backend python -m demo.generator
+```
+
+### Option B: Run locally
+
+```bash
+cp .env.example .env
+# point DATABASE_URL in .env at a local Postgres instance, then:
+
+cd backend
+pip install -r requirements.txt
+python -m app.db_init                                   # applies database/migrations/*.sql
+
+cd ..
+PYTHONPATH=backend:. python -m demo.generator            # optional: seed synthetic demo data
+
+cd backend
+PYTHONPATH=.:.. uvicorn app.main:app --reload            # http://localhost:8000
+```
+
+In a second terminal:
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev                                              # http://localhost:3000
+```
+
+`PYTHONPATH` needs to resolve both `app.*` (inside `backend/`) and the
+repo-root packages (`parsers`, `detection_engine`, `correlation`, `demo`)
+that the backend imports -- see the comment in `backend/pytest.ini` for why.
+
+### Running tests
+
+```bash
+cd backend
+pip install -r requirements.txt
+pytest
+```
+
+60 tests covering parsers, each detection rule in isolation, the flagship
+correlation case, and the full API surface -- run against an in-memory
+SQLite database for speed. The schema is kept portable between SQLite and
+Postgres by design (see comments in `backend/app/models/event.py` and
+`database/migrations/0001_init.sql`); the full pipeline is also verified
+manually end-to-end against real PostgreSQL (see Demo Scenarios above).
+
+### Deploying
+
+- **Frontend -> Vercel**: import the repo, set the project's Root Directory
+  to `frontend`, and set `NEXT_PUBLIC_API_URL` to your deployed backend URL.
+- **Backend -> Railway / Render / Fly.io**: all three can build
+  `backend/Dockerfile` directly (build context = repo root). A
+  [`render.yaml`](render.yaml) blueprint is included for Render. Set
+  `DATABASE_URL`, `API_SECRET`, and `CORS_ORIGINS` (your Vercel URL) as
+  environment variables; the container applies the SQL migration on boot.
+- **Database -> Supabase** (or any managed Postgres): copy its connection
+  string into `DATABASE_URL`.
+
+## API Documentation
+
+Full interactive docs are served by FastAPI at `/docs` (Swagger UI) and
+`/redoc` once the backend is running.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/health` | Liveness check |
+| GET | `/api/events` | List normalized events (paginated, filterable, sortable) |
+| GET | `/api/events/{id}` | Get one normalized event |
+| POST | `/api/logs` | Ingest one structured security event (API-key protected) |
+| GET | `/api/alerts` | List alerts (filterable by severity/status/source IP) |
+| GET | `/api/alerts/{id}` | Get one alert, including its evidence |
+| GET | `/api/incidents` | List incidents |
+| GET | `/api/incidents/{id}` | Get one incident with its full event timeline |
+| PATCH | `/api/incidents/{id}` | Update an incident's status/notes |
+| GET | `/api/detection-rules` | List the detection rule catalog |
+| GET | `/api/detection-rules/{id}` | Get one rule's description/threshold |
+| GET | `/api/ip/{ip}` | IP investigation: volume, auth outcomes, alerts, risk |
+| GET | `/api/users/{username}` | User investigation: logins, alerts, timeline |
+| GET | `/api/dashboard/summary` | Top-card counts + severity distribution |
+| GET | `/api/dashboard/timeline` | Bucketed event counts (1h/6h/24h/7d) |
+| GET | `/api/dashboard/top-ips` | Top source IPs by event volume |
+| GET | `/api/log-sources` | Log source inventory |
+| GET | `/api/search` | Global search across events, alerts, incidents |
+| GET | `/api/demo/scenarios` | List the four demo scenarios |
+| POST | `/api/demo/scenarios/{id}/run` | Inject and detect one scenario instance |
 
 ## Database Schema
 
 See [`database/migrations/0001_init.sql`](database/migrations/0001_init.sql)
-for the full DDL. Summary:
+for the full DDL.
 
 | Table | Purpose |
 |---|---|
@@ -79,97 +246,44 @@ for the full DDL. Summary:
 | `incident_events` | Many-to-many link between incidents and their evidence |
 | `log_sources` | Inventory of where events come from |
 
-## Installation
-
-Requires Docker, or Python 3.11+ and a local PostgreSQL instance.
-
-### Option A: Docker Compose (recommended)
-
-```bash
-cp .env.example .env
-docker compose up --build
-```
-
-This starts PostgreSQL, applies the SQL migration, and starts the API at
-`http://localhost:8000`. Interactive docs: `http://localhost:8000/docs`.
-
-### Option B: Run locally
-
-```bash
-cp .env.example .env
-# point DATABASE_URL in .env at a local Postgres instance, then:
-
-cd backend
-pip install -r requirements.txt
-python -m app.db_init          # applies database/migrations/*.sql
-uvicorn app.main:app --reload
-```
-
-### Running tests
-
-```bash
-cd backend
-pip install -r requirements.txt
-pytest
-```
-
-Tests run against an in-memory SQLite database for speed; the schema is kept
-portable between SQLite and Postgres by design (see comments in
-`backend/app/models/event.py` and `database/migrations/0001_init.sql`).
-
-## API Documentation
-
-Full interactive docs are served by FastAPI at `/docs` (Swagger UI) and
-`/redoc` once the server is running. Current endpoints:
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/api/health` | Liveness check |
-| GET | `/api/events` | List normalized events (paginated, filterable, sortable) |
-| GET | `/api/events/{id}` | Get one normalized event by ID |
-
-Ingestion (`POST /api/logs`), alerts, incidents, detection rules, IP/user
-analysis, and dashboard summary endpoints are planned for later phases (see
-Roadmap).
-
 ## Security Considerations
 
-- No secrets are committed; `.env.example` documents every variable a real
-  deployment needs, with placeholder values only.
+- No secrets are committed; `.env.example` (root and `frontend/`) documents
+  every variable a real deployment needs, with placeholder values only.
+- Log ingestion (`POST /api/logs`) requires an API key (`X-API-Key` header);
+  everything else is intentionally open, matching the "no login" public-demo
+  browsing model.
 - Database access goes through SQLAlchemy's parameterized query builder --
   no raw string-interpolated SQL.
 - CORS origins are explicitly configured via `CORS_ORIGINS`, not wildcarded.
-- Planned for later phases: API-key authentication on log ingestion, rate
-  limiting, and secure HTTP headers (see Roadmap, Phase 8).
+- A simple in-memory rate limiter and a baseline set of security response
+  headers are applied to every request (`backend/app/middleware.py`).
+- A catch-all exception handler logs unhandled errors server-side and never
+  returns a stack trace to the client.
 
 ## Limitations
 
 This is a portfolio project, not a production SIEM:
 
-- Detection (once built) is rule-based, not ML/AI-based, and will produce
-  false positives -- see `docs/siem-concepts.md`.
+- Detection is rule-based, not ML/AI-based, and will produce false
+  positives -- see `docs/siem-concepts.md`.
 - It does not replace a professional SIEM platform (Splunk, Elastic
   Security, Microsoft Sentinel, etc).
-- The public demo (once built) uses synthetic data, clearly labeled as such.
+- The public demo uses synthetic data, clearly labeled as such.
 - It does not perform automated incident response, and detection is not
   guaranteed to catch real attacks.
-- There is currently no frontend and no hosted demo -- only the backend API
-  described above exists today.
+- The rate limiter is in-memory (per process) -- a real multi-instance
+  deployment would need a shared store (e.g. Redis) instead.
+- There is no authentication/authorization for the dashboard itself; every
+  page is publicly readable, by design, for the demo.
 
-## Roadmap
+## Future Improvements
 
-- [x] **Phase 1** -- Project structure, PostgreSQL schema, FastAPI, normalized
-      event model *(this phase)*
-- [ ] **Phase 2** -- Log parsers, normalization, ingestion endpoint
-- [ ] **Phase 3** -- Detection engine (brute force, multi-account, successful
-      login after failures)
-- [ ] **Phase 4** -- Correlation engine, incidents, evidence relationships
-- [ ] **Phase 5** -- Next.js dashboard, event explorer, alerts, incidents
-- [ ] **Phase 6** -- IP/user investigation, detection rules page
-- [ ] **Phase 7** -- Demo scenarios, scenario launcher, synthetic dataset
-- [ ] **Phase 8** -- Security hardening (auth, rate limiting, CORS, headers)
-- [ ] **Phase 9** -- Deployment (Vercel, Railway/Render/Fly.io, Supabase)
-- [ ] **Phase 10** -- Screenshots, demo video, final documentation pass
+- User authentication and role-based access for a non-demo deployment.
+- Persisted, shared rate limiting for multi-instance deployments.
+- Additional parsers (Windows Security event logs, cloud provider logs).
+- An optional AI-assisted triage layer on top of (not replacing) rule-based
+  detection -- see the master spec's "No Fake AI" principle.
 
 ## Disclaimer
 

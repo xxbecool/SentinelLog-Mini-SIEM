@@ -1,4 +1,8 @@
-# Seed Data (Phase 7)
+# Seed Data
 
-Not yet implemented. This directory will hold the SQL/Python used to load the
-synthetic demo dataset described in `demo/README.md` into a fresh database.
+There's no static SQL seed file here -- the synthetic demo dataset is
+generated dynamically by [`demo/generator.py`](../../demo/generator.py)
+instead, since it needs to produce realistic, internally-consistent
+timestamps (spread across the last 7 days, ending "now") and run the
+detection + correlation pipeline over the result. See the root README's
+Installation section for how to run it.

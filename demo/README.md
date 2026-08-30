@@ -1,13 +1,19 @@
-# Demo Data & Scenarios (Phase 7)
+# Demo Data & Scenarios
 
-Not yet implemented. This directory will hold the synthetic demo data
-generator and predefined attack scenarios that populate the public demo
-environment, always clearly labeled as synthetic:
+Synthetic demo data generation, always clearly labeled as such -- see the
+root README's Demo Mode / Demo Scenarios sections.
 
-- `generator.py` -- generates a coherent baseline dataset (10,000+ events,
-  100+ alerts, 20+ incidents, multiple users/IPs/log sources)
-- `scenarios/` -- predefined, on-demand scenarios (brute force, account
-  compromise, multi-account attack, web scanning) for the scenario launcher
+- `generator.py` -- generates the baseline dataset (routine logins/logouts,
+  web traffic, application events) plus repeated instances of all four
+  scenarios, then runs the full detection + correlation pipeline once. Run
+  with `PYTHONPATH=backend:. python -m demo.generator` from the repo root.
+- `scenarios.py` -- the four named attack scenarios (`brute_force`,
+  `account_compromise`, `multi_account`, `web_scanning`) as reusable,
+  framework-free event sequences. Used by both the bulk generator above and
+  the on-demand scenario-launcher API (`backend/app/api/demo.py`,
+  `POST /api/demo/scenarios/{id}/run`) that the dashboard's "Demo Scenarios"
+  panel calls.
 
-Demo data is never presented as real security data -- every demo page is
-labeled "DEMO MODE -- SYNTHETIC SECURITY DATA".
+Every IP address used is drawn from an address block reserved for
+documentation/example use (RFC 5737, RFC 1918) -- nothing points at real
+infrastructure.

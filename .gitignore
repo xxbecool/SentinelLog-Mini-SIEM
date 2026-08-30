@@ -11,7 +11,7 @@ venv/
 .env
 .env.local
 
-# Node / Next.js (frontend, added in Phase 5)
+# Node / Next.js (frontend)
 node_modules/
 .next/
 out/

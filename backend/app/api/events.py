@@ -25,11 +25,7 @@ def list_events(
     username: str | None = None,
     sort: str = Query("desc", pattern="^(asc|desc)$", description="Sort by timestamp"),
 ) -> PaginatedResponse[SecurityEventRead]:
-    """List normalized security events with basic filtering, sorting and pagination.
-
-    Log ingestion (POST /api/logs) lands in Phase 2 -- for now this reads whatever
-    has been written to the security_events table directly.
-    """
+    """List normalized security events with basic filtering, sorting and pagination."""
     query = select(SecurityEvent)
     if event_type is not None:
         query = query.where(SecurityEvent.event_type == event_type.value)

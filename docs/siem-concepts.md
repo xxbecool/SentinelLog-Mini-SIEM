@@ -94,5 +94,5 @@ for normal behavior.
 Adding context to an event or alert beyond what the raw log contained --
 e.g. attaching a risk score, tagging a source IP with prior alert history,
 or linking a username to its recent authentication activity. SentinelLog's
-IP and user analysis pages (Phase 6) are a form of enrichment applied at
+The IP and user analysis pages are a form of enrichment applied at
 investigation time.
